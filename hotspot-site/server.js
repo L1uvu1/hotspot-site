@@ -90,6 +90,30 @@ async function board(force) {
   return cache.data;
 }
 
+// 搜索打分：大小写不敏感、多词拆分、中文二字片段重叠，避免「热榜里没原词就搜不到」
+function scoreTitle(title, q) {
+  const t = title.toLowerCase(), s = q.toLowerCase();
+  if (t.includes(s)) return 100;
+  let score = 0;
+  for (const w of s.split(/[\s,，、]+/).filter(Boolean)) if (t.includes(w)) score += 40;
+  const grams = new Set();
+  for (let i = 0; i < s.length - 1; i++) grams.add(s.slice(i, i + 2));
+  for (const g of grams) if (t.includes(g)) score += 12;
+  for (const c of new Set(s.replace(/\s/g, ''))) if (t.includes(c)) score += 2;
+  return score;
+}
+// B站公开搜索接口：给真实搜索结果，不只匹配热榜；失败静默降级
+async function biliSearch(q) {
+  try {
+    const j = await getJSON(`https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(q)}&page=1`, 'https://search.bilibili.com/');
+    if (j.code !== 0) return [];
+    return (j.data?.result || []).slice(0, 10).map(x => ({
+      source: 'B站搜索', title: String(x.title || '').replace(/<[^>]+>/g, ''),
+      url: x.arcurl || `https://www.bilibili.com/video/${x.bvid}`, hot: x.author || ''
+    })).filter(x => x.title);
+  } catch { return []; }
+}
+
 const indexHtml = () => fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 
 http.createServer(async (req, res) => {
@@ -102,14 +126,25 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/search') {
       const q = (u.searchParams.get('q') || '').trim();
-      const data = await board(false);
-      const hits = [];
-      for (const s of data.sources) s.items.forEach((x, i) => {
-        if (q && x.title.includes(q)) hits.push({ source: s.name, rank: i + 1, ...x });
-      });
       const links = SOURCES.map(s => ({ name: s.name, url: s.search(q) }));
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ q, hits, links }));
+      if (!q) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ q, hits: [], related: [], web: [], links }));
+      }
+      // 不等热榜全量刷新：有缓存用缓存，没有最多等 3 秒，超时先返回搜索结果+入口
+      const boardP = board(false).catch(() => cache.data);
+      const data = cache.data || await Promise.race([boardP, new Promise(r => setTimeout(() => r(null), 3000))]);
+      const scored = [];
+      for (const s of (data?.sources || [])) s.items.forEach((x, i) => {
+        const sc = scoreTitle(x.title, q);
+        if (sc >= 24) scored.push({ source: s.name, rank: i + 1, score: sc, ...x });
+      });
+      scored.sort((a, b) => b.score - a.score || a.rank - b.rank);
+      const hits = scored.filter(x => x.score >= 40).slice(0, 30);
+      const related = scored.filter(x => x.score < 40).slice(0, 10);
+      const web = await biliSearch(q);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ q, hits, related, web, links }));
     }
     if (u.pathname === '/' || u.pathname === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

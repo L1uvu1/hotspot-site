@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>豆奶全网热点</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0f1115;color:#e8eaf0}
+header{position:sticky;top:0;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);padding:18px 16px 12px;border-bottom:1px solid #232733;z-index:9}
+h1{margin:0 0 4px;font-size:26px}h1 span{color:#ffb340}.sub{color:#9aa3b2;font-size:13px}
+.search{display:flex;gap:8px;margin-top:12px;max-width:760px}
+.search input{flex:1;padding:12px 14px;border-radius:12px;border:1px solid #2b3142;background:#171b24;color:#fff;font-size:16px;outline:none}
+.search button,.chip{padding:12px 18px;border:0;border-radius:12px;background:#ffb340;color:#1a1200;font-weight:700;cursor:pointer}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.chip{background:#1d2230;color:#cfd6e4;padding:7px 12px;font-weight:500;font-size:13px}
+.chip.on{background:#ffb340;color:#1a1200}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:#171b24;border:1px solid #232733;border-radius:16px;padding:14px}
+.card h2{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%}.st{margin-left:auto;font-size:12px;color:#8b93a5;font-weight:400}
+ol{margin:0;padding:0;list-style:none}li{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid #202635;font-size:14px;line-height:1.45}
+li:last-child{border:0}.rank{color:#ffb340;font-weight:800;min-width:22px;text-align:right}
+li a{color:#e8eaf0;text-decoration:none;flex:1}li a:hover{color:#ffb340}
+.hot{color:#7d8698;font-size:12px;white-space:nowrap}.fail{color:#ff8a8a;font-size:13px;line-height:1.6}
+#result{display:none;margin-bottom:16px;scroll-margin-top:170px}.links a{display:inline-block;margin:4px 6px 0 0;color:#ffb340}
+.links a{border:1px solid #3a4157;border-radius:10px;padding:8px 12px;text-decoration:none;background:#1d2230}
+.rel button{margin:4px 6px 0 0;background:#1d2230;color:#cfd6e4;border:1px solid #2b3142;border-radius:999px;padding:6px 12px;cursor:pointer}
+footer{color:#6f7789;font-size:12px;text-align:center;padding:24px;line-height:1.8}
+</style></head><body>
+<header>
+<h1>🥛 豆奶<span>全网热点</span></h1>
+<div class="sub" id="meta">加载中…</div>
+<div class="search"><input id="q" placeholder="搜热点关键词，如：AI / 世界杯 / 降温" onkeydown="if(event.key==='Enter')doSearch()"><button onclick="doSearch()">全网搜</button><button onclick="load(true)" style="background:#1d2230;color:#fff">刷新</button></div>
+<div class="chips" id="chips"></div>
+</header>
+<main>
+<section class="card" id="result"></section>
+<div class="grid" id="grid"></div>
+</main>
+<footer>数据来自各平台公开热榜接口/RSS，每 10 分钟缓存；微博/知乎/B站未登录时可能被平台拦截，卡片会如实标注。<br>本站为原创聚合展示，标题版权归原平台，点击跳转原文。</footer>
+<script>
+let board=null, filter='all';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function load(force){
+  document.getElementById('meta').textContent='加载中…';
+  board=await (await fetch('/api/board'+(force?'?refresh=1':''))).json();
+  document.getElementById('meta').textContent='更新于 '+new Date(board.updatedAt).toLocaleString('zh-CN')+' · '+board.sources.filter(s=>s.ok).length+'/'+board.sources.length+' 个源正常';
+  renderChips(); render();
+}
+function renderChips(){
+  const all=[{id:'all',name:'全部'},...board.sources];
+  document.getElementById('chips').innerHTML=all.map(s=>`<button class="chip ${filter===s.id?'on':''}" onclick="filter='${s.id}';renderChips();render()">${esc(s.name)}</button>`).join('');
+}
+function render(){
+  document.getElementById('grid').innerHTML=board.sources.filter(s=>filter==='all'||s.id===filter).map(s=>`
+  <section class="card"><h2><span class="dot" style="background:${s.color}"></span>${esc(s.name)}
+  <span class="st">${s.ok?'实时':(s.stale?'缓存 · ':'')+'暂不可用'}</span></h2>
+  ${s.items.length?`<ol>${s.items.map((x,i)=>`<li><span class="rank">${i+1}</span><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>${x.hot?`<span class="hot">${esc(x.hot)}</span>`:''}</li>`).join('')}</ol>`
+  :`<div class="fail">该平台未登录接口被拦截（${esc(s.error||'')}）。<br>可用上方搜索框搜关键词，再点平台搜索入口查看。</div>`}
+  </section>`).join('');
+}
+const FALLBACK=[['百度','https://www.baidu.com/s?wd='],['今日头条','https://so.toutiao.com/search?keyword='],['抖音','https://www.douyin.com/search/'],['腾讯新闻','https://new.qq.com/search?query='],['IT之家','https://www.ithome.com/search/?q='],['微博','https://s.weibo.com/weibo?q='],['知乎','https://www.zhihu.com/search?q='],['B站','https://search.bilibili.com/all?keyword=']];
+function linksHtml(q,links){
+  const ls=(links&&links.length)?links:FALLBACK.map(([name,u])=>({name,url:u+encodeURIComponent(q)}));
+  return `<h2 style="margin-top:16px">去各平台搜「${esc(q)}」</h2><div class="links">${ls.map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.name)} ↗</a>`).join('')}</div>`;
+}
+function listHtml(arr){return `<ol>${arr.map(h=>`<li><span class="rank">${h.rank||'·'}</span><a href="${esc(h.url)}" target="_blank" rel="noopener">[${esc(h.source)}] ${esc(h.title)}</a>${h.hot?`<span class="hot">${esc(h.hot)}</span>`:''}</li>`).join('')}</ol>`}
+async function doSearch(word){
+  const input=document.getElementById('q');
+  const q=(word||input.value).trim(); if(!q){input.focus();return;}
+  input.value=q;
+  const el=document.getElementById('result'); el.style.display='block';
+  el.innerHTML=`<h2>正在全网搜「${esc(q)}」…</h2><p style="color:#9aa3b2">热榜匹配 + 平台搜索结果，稍等几秒。</p>`;
+  el.scrollIntoView({behavior:'smooth'});
+  try{
+    const resp=await fetch('/api/search?q='+encodeURIComponent(q));
+    if(!resp.ok)throw new Error('HTTP '+resp.status);
+    const r=await resp.json();
+    const hits=r.hits||[], web=r.web||[], related=r.related||[];
+    el.innerHTML=
+      `<h2>「${esc(q)}」热榜命中：${hits.length} 条</h2>`+
+      (hits.length?listHtml(hits):'<p style="color:#9aa3b2">当前各平台热榜里没有直接命中，下面是平台搜索结果和入口。</p>')+
+      (web.length?`<h2 style="margin-top:16px">平台搜索结果</h2>${listHtml(web)}`:'')+
+      (related.length?`<h2 style="margin-top:16px">相关热点</h2>${listHtml(related)}`:'')+
+      linksHtml(q,r.links);
+  }catch(e){
+    el.innerHTML=`<h2>「${esc(q)}」站内搜索暂时没连上</h2><p style="color:#9aa3b2">直接点下面平台入口搜，结果一样。</p>`+linksHtml(q,null);
+  }
+  el.scrollIntoView({behavior:'smooth'});
+}
+load(false); setInterval(()=>load(false),10*60*1000);
+</script></body></html>
